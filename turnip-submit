@@ -1,0 +1,71 @@
+#!/bin/dash
+
+# turnip-submit - make a submission for an assignment
+
+# .turnip doesn't exist
+if [ ! -d .turnip ]
+then
+    echo "turnip-submit: turnip directory .turnip not found" >&2
+    exit 1
+fi
+
+# check number of arguments
+if [ "$#" -ne 3 ]
+then
+    echo "usage: turnip-submit <assignment> <zid> <filename>" >&2
+    exit 1
+fi
+
+# assignment format incorrect
+assi=$1
+if ! echo "$assi" | grep -qE '^[a-z][a-zA-Z0-9_]*$'
+then
+    echo "turnip-submit: invalid assignment: $assi" >&2
+    exit 1
+fi
+
+# zid format incorrect
+zid=$2
+if ! echo "$zid" | grep -qE '^z[0-9]{7}$'
+then
+    echo "turnip-submit: invalid zid: $zid" >&2
+    exit 1
+fi
+
+# assignment doesn't exist
+if [ ! -d ".turnip/assignments/$assi" ]
+then
+    echo "turnip-submit: assignment $assi not found" >&2
+    exit 1
+fi
+
+# submitted file doesn't exist
+file=$3
+if [ ! -f "$file" ]
+then
+    echo "turnip-submit: $file: No such file or directory" >&2
+    exit 1
+fi
+
+# create submission directory
+mkdir -p ".turnip/assignments/$assi/submissions/$zid"
+
+# number of submissions
+count=$(ls .turnip/assignments/"$assi"/submissions/"$zid"/*.info 2>/dev/null | wc -l)
+count=$((count+1))
+
+# file byte count
+size=$(wc -c < "$file")
+
+timestamp=$(date '+%a %b %e %T %Y')
+cp "$file" ".turnip/assignments/$assi/submissions/$zid/cp_file$count"
+echo "Submission accepted - submission $count: $file $size bytes @ $timestamp"
+
+# output a status file for turnip-status
+echo "$file $size bytes @ $timestamp" > ".turnip/assignments/$assi/submissions/$zid/$count.info"
+
+
+ 
+
+
+

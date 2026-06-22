@@ -1,0 +1,36 @@
+#!/bin/dash
+# turnip-rm - remove an assignment
+
+assi=$1
+# check number of arguments
+if [ $# -ne 1 ]
+then
+    echo "usage: turnip-rm <assignment>" >&2
+    exit 1
+fi
+
+# .turnip doesn't exist
+if [ ! -d .turnip ]
+then
+    echo "turnip-rm: turnip directory .turnip not found" >&2
+    exit 1
+fi
+
+# assignment format incorrect
+if ! echo "$assi" | grep -qE '^[a-z][a-zA-Z0-9_]*$'
+then
+    echo "turnip-rm: invalid assignment: $assi" >&2
+    exit 1
+fi
+
+# assignment doesn't exist
+if [ ! -d .turnip/assignments/"$assi" ]
+then
+    echo "turnip-rm: assignment $assi not found" >&2
+    exit 1
+fi
+
+rm -rf .turnip/assignments/"$assi" && echo "assignment $assi removed"
+
+
+

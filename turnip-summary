@@ -1,0 +1,38 @@
+#!/bin/dash
+# turnip-summary - list submission counts
+
+# .turnip doesn't exist
+if [ ! -d .turnip ]
+then
+    echo "turnip-summary: turnip directory .turnip not found" >&2
+    exit 1
+fi
+
+# number of arguments incorrect
+if [ $# -ne 0 ]
+then
+    echo "usage: turnip-summary" >&2
+    exit 1
+fi
+
+# no assignments
+if ! ls .turnip/assignments/ 2>/dev/null | grep -q .
+then
+    echo "no assignments"
+    exit 0
+fi
+
+
+for assi_dict in .turnip/assignments/*/
+do
+    assi=$(basename "$assi_dict")
+    # check if any students have submitted
+    if [ -d ".turnip/assignments/$assi/submissions" ]
+    then
+        num_stud=$(ls .turnip/assignments/"$assi"/submissions | wc -l)
+    else
+        num_stud=0
+    fi
+    echo "assignment $assi: submissions from $num_stud students"
+done
+

@@ -1,0 +1,66 @@
+#!/bin/dash
+#turnip-add - create a new Turnip assignment
+
+
+# incorrect number of arguments
+if [ "$#" -ne 2 ]
+then
+    echo "usage: turnip-add <assignment> <tests>" >&2
+    exit 1
+fi
+
+# assignment format incorrect
+name="$1"
+if ! echo "$name" | grep -qE '^[a-z][a-zA-Z0-9_]*$'
+then
+    echo "turnip-add: invalid assignment: $name" >&2
+    exit 1
+fi
+
+# check second argument
+file="$2"
+if ! echo "$file" | grep -qE '^[a-zA-Z0-9_./-]*$'
+then
+    echo "invalid tests: $file" >&2
+    exit 1
+fi
+ 
+# create .turnip
+if [ ! -d .turnip ]
+then
+    mkdir .turnip
+    echo "directory .turnip created"
+fi
+
+# check if assignment exists
+if [ -d ".turnip/assignments/$name" ]
+then
+    echo "turnip-add: assignment $name already exists" >&2
+    exit 1
+fi
+
+# check if tests file exists
+if [ ! -f "$file" ]
+then
+    echo "turnip-add: $file: No such file or directory" >&2
+    exit 1
+fi
+
+# check if file is a tar file
+if ! tar -tf "$2" > /dev/null 2>&1
+then
+    echo "turnip-add: $file: not a valid tar file" >&2
+    exit 1
+fi
+
+mkdir -p ".turnip/assignments/$name"
+cp "$file" ".turnip/assignments/$name/tests.tar"
+echo "assignment $name created"
+
+
+
+
+
+
+
+

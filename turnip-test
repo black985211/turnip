@@ -1,0 +1,293 @@
+#!/bin/dash
+# turnip-test - run tests for an assignment 
+
+# .turnip doesn't exist
+if [ ! -d .turnip ]
+then
+    echo "turnip-test: turnip directory .turnip not found" >&2
+    exit 1
+fi
+
+# number of arguments incorrect
+if [ $# -ne 2 ]
+then 
+    echo "usage: turnip-test <assignment> <filename>" >&2
+    exit 1
+fi
+
+# assignment format incorrect
+assi="$1"
+if ! echo "$assi" | grep -qE '^[a-z][a-zA-Z0-9_]*$'
+then
+    echo "turnip-test: invalid assignment: $assi" >&2
+    exit 1
+fi
+
+
+# assignment doesn't exist
+if [ ! -d ".turnip/assignments/$assi" ]
+then
+    echo "turnip-test: assignment $assi not found" >&2
+    exit 1
+fi
+
+# filename format incorrect
+file="$2"
+if ! echo "$file" | grep -qE '^[a-zA-Z0-9_./-]*$'
+then
+    echo "turnip-test: invalid filename: $file" >&2
+    exit 1
+fi
+
+# file doesn't exist
+if [ ! -f "$file" ]
+then
+    echo "turnip-test: $file not found" >&2
+    exit 1
+fi
+
+tmp_dir=$(mktemp -d)
+tar -xf ".turnip/assignments/$assi/tests.tar" -C "$tmp_dir" 2>/dev/null
+
+# track pass/fail counts
+passed=0
+failed=0
+
+# iterate through test directories
+for test_dir in "$tmp_dir"/*
+do
+    # skip tests with marks file
+    if [ -f "$test_dir/marks" ]
+    then
+        continue
+    fi
+
+    # check if arguments file exists
+    if [ -f "$test_dir/arguments" ]
+    then
+        args=$(cat "$test_dir/arguments")
+    else
+        args=""
+    fi
+
+    # check if stdin file exists
+    if [ -f "$test_dir/stdin" ]
+    then
+        expected_stdin="$test_dir/stdin"
+        
+    else
+        expected_stdin=/dev/null
+    fi
+
+    # check if stdout file exists
+    if [ -f "$test_dir/stdout" ]
+    then
+        expected_stdout="$test_dir/stdout"  
+    else
+        expected_stdout=/dev/null
+    fi
+
+    # check if stderr file exists
+    if [ -f "$test_dir/stderr" ]
+    then
+        expected_stderr="$test_dir/stderr"  
+    else
+        expected_stderr=/dev/null
+    fi
+
+    # check if exit_status file exists
+    if [ -f "$test_dir/exit_status" ]
+    then
+        expected_exit=$(cat "$test_dir/exit_status")
+    else
+        expected_exit=0
+    fi
+
+    # check if options file exists
+    if [ -f "$test_dir/options" ]
+    then
+        options=$(cat "$test_dir/options")
+    else
+        options=""
+    fi
+    
+    # filter function for output based on options
+    options_func(){
+        src="$1"
+        dst="$2"
+        cp "$src" "$dst"
+        if echo "$options" | grep -q b
+        then 
+            grep -v '^$' < "$dst" > "$dst.tmp" && mv "$dst.tmp" "$dst"
+        fi
+        if echo "$options" | grep -q c
+        then 
+            tr 'A-Z' 'a-z' < "$dst" > "$dst.tmp" && mv "$dst.tmp" "$dst"
+        fi
+        if echo "$options" | grep -q d 
+        then 
+            tr -dc '0-9\n' < "$dst" > "$dst.tmp" && mv "$dst.tmp" "$dst"
+        fi
+        if echo "$options" | grep -q w
+        then 
+            tr -d ' \t' < "$dst" > "$dst.tmp" && mv "$dst.tmp" "$dst"
+        fi
+    }
+
+    # create temp files to store submission output
+    sub_stdout=$(mktemp)
+    sub_stderr=$(mktemp)
+
+    # create temp files for filtered output
+    filtered_sub_stdout=$(mktemp)
+    filtered_exp_stdout=$(mktemp)
+    filtered_sub_stderr=$(mktemp)
+    filtered_exp_stderr=$(mktemp)
+    # run file test
+    ./"$file" $args < "$expected_stdin" > "$sub_stdout" 2> "$sub_stderr"
+    # exit code after running
+    exit_code="$?"
+    # filtered output
+    options_func "$sub_stdout" "$filtered_sub_stdout"
+    options_func "$expected_stdout" "$filtered_exp_stdout"
+    options_func "$sub_stderr" "$filtered_sub_stderr"
+    options_func "$expected_stderr" "$filtered_exp_stderr"
+
+    
+    # check if anything failed
+    stdout_ok=0
+    stderr_ok=0
+    exit_ok=0
+
+    # check if stdout matches
+    if ! cmp -s "$filtered_sub_stdout" "$filtered_exp_stdout"
+    then
+        stdout_ok=1
+    fi
+
+    # check if stderr matches
+    if ! cmp -s "$filtered_sub_stderr" "$filtered_exp_stderr"
+    then
+        stderr_ok=1
+    fi
+
+    # check if exit_status matches
+    if [ "$expected_exit" -ne "$exit_code" ]
+    then
+        exit_ok=1
+    fi
+
+    test_name=$(basename "$test_dir")
+    
+    # determine test result
+    if [ "$stdout_ok" -eq  0 ] && [ "$stderr_ok" -eq 0 ] && [ "$exit_ok" -eq 0 ]
+    then    
+        echo "* Test $test_name passed."
+        passed=$((passed+1))
+    else
+        echo "* Test $test_name failed."
+        failed=$((failed+1))
+        # stdout error output
+        if [ "$stdout_ok" -eq 1 ]
+        then
+            wrong_size=$(wc -c < "$sub_stdout")
+            expected_size=$(wc -c < "$expected_stdout")
+    
+            # produced output but none expected
+            if [ "$wrong_size" -ne 0 ] && [ "$expected_size" -eq 0 ]
+            then
+                echo "--- No stdout expected, these $wrong_size bytes produced:"
+                cat "$sub_stdout"
+                echo
+            # no output produced but some expected
+            elif [ "$wrong_size" -eq 0 ] && [ "$expected_size" -ne 0 ]
+            then 
+                echo "--- No stdout produced, these $expected_size bytes expected:"
+                cat "$expected_stdout"
+                echo
+            # both have output, content doesn't match
+            else
+                tmp_plus_sub=$(mktemp)
+                tmp_plus_expected=$(mktemp)
+                head -c -1 "$sub_stdout" > "$tmp_plus_sub"
+                head -c -1 "$expected_stdout" > "$tmp_plus_expected"
+                # extra trailing newline
+                if cmp -s "$expected_stdout" "$tmp_plus_sub"
+                then 
+                    echo "Extra newline at end of stdout"
+                # missing trailing newline
+                elif cmp -s "$sub_stdout" "$tmp_plus_expected"
+                then
+                    echo "Missing newline at end of stdout"
+                else
+                    echo "--- Incorrect stdout of $wrong_size bytes:"
+                    cat "$sub_stdout"
+                    echo
+                    echo "--- Correct stdout is these $expected_size bytes:"
+                    cat "$expected_stdout"
+                    echo
+                fi
+                rm -f "$tmp_plus_sub"
+                rm -f "$tmp_plus_expected"
+            fi
+        fi
+
+        # stderr error output, same logic as stdout
+        if [ "$stderr_ok" -eq 1 ] 
+        then
+            wrong_size=$(wc -c < "$sub_stderr")
+            expected_size=$(wc -c < "$expected_stderr")
+    
+            if [ "$wrong_size" -ne 0 ] && [ "$expected_size" -eq 0 ]
+            then
+                echo "--- No stderr expected, these $wrong_size bytes produced:"
+                cat "$sub_stderr"
+                echo
+            elif [ "$wrong_size" -eq 0 ] && [ "$expected_size" -ne 0 ]
+            then 
+                echo "--- No stderr produced, these $expected_size bytes expected:"
+                cat "$expected_stderr"
+            
+            else
+                tmp_plus_sub=$(mktemp)
+                tmp_plus_expected=$(mktemp)
+                head -c -1 "$sub_stderr" > "$tmp_plus_sub"
+                head -c -1 "$expected_stderr" > "$tmp_plus_expected"
+                # extra trailing newline
+                if cmp -s "$expected_stderr" "$tmp_plus_sub"
+                then 
+                    echo "Extra newline at end of stderr"
+                # missing trailing newline
+                elif cmp -s "$sub_stderr" "$tmp_plus_expected"
+                then
+                    echo "Missing newline at end of stderr"
+                else
+                    echo "--- Incorrect stderr of $wrong_size bytes:"
+                    cat "$sub_stderr"
+                    echo
+                    echo "--- Correct stderr is these $expected_size bytes:"
+                    cat "$expected_stderr"
+                    echo
+                fi
+                rm -f "$tmp_plus_sub"
+                rm -f "$tmp_plus_expected"
+            fi
+        fi
+
+        # exit status error output
+        if [ "$exit_ok" -eq 1 ] 
+        then
+            echo "Exit status of $exit_code incorrect should be $expected_exit"
+        fi
+    fi
+    rm -f "$sub_stdout"
+    rm -f "$sub_stderr"
+    rm -f "$filtered_sub_stdout"
+    rm -f "$filtered_exp_stdout"
+    rm -f "$filtered_sub_stderr"
+    rm -f "$filtered_exp_stderr"
+
+done
+echo "** $passed tests passed, $failed tests failed"
+rm -rf "$tmp_dir"
+

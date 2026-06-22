@@ -1,0 +1,55 @@
+#!/bin/dash
+
+# turnip-status - list all submissions of a student
+
+zid="$1"
+# .turnip doesn't exist
+if [ ! -d .turnip ]
+then
+    echo "turnip-status: turnip directory .turnip not found" >&2
+    exit 1
+fi
+
+# number of arguments incorrect
+if [ $# -ne 1 ]
+then 
+    echo "usage: turnip-status <zid>" >&2
+    exit 1
+fi
+
+# zid format incorrect
+if ! echo "$zid" | grep -qE '^z[0-9]{7}$'
+then
+    echo "turnip-status: invalid zid: $zid" >&2
+    exit 1
+fi
+
+
+found=0
+for assi_dict in .turnip/assignments/*/
+do
+    assi=$(basename "$assi_dict")
+    if [ -d ".turnip/assignments/$assi/submissions/$zid" ]
+    then
+        found=1 
+        # how many submissions
+        count=$(ls .turnip/assignments/"$assi"/submissions/"$zid"/*.info | wc -l)
+        echo "* $count submissions for $assi"
+        number=1
+        while [ "$number" -le "$count" ]
+        do
+            echo "submission $number: $(cat .turnip/assignments/"$assi"/submissions/"$zid"/$number.info)"
+            number=$((number+1))
+        done
+    fi
+done
+
+# this student has no submissions
+if [ "$found" -eq 0 ]
+then
+    echo "no submissions for $zid" 
+    exit 0
+fi
+
+
+
